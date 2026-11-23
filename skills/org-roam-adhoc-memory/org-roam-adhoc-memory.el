@@ -1057,8 +1057,8 @@ Returns a JSON string."
   (org-roam-pi--check-content content)
   (let* ((file (org-roam-pi--resolve-target-file target))
          (full-content (org-roam-pi--read-file file)))
-    (if (not full-content)
-        (org-roam-pi--error (format "Could not read file: %s" file))
+    (if (or (not full-content) (string-empty-p full-content))
+        (org-roam-pi--error (format "Could not read file (empty or unreadable): %s" file))
       (let ((org-id (org-roam-pi--generate-id))
             (ref-line (when refs (format ":ROAM_REFS: %s\n" (mapconcat #'identity refs " ")))))
         (let ((new-content
@@ -1084,12 +1084,14 @@ Returns a JSON string."
                                        ":END:\n\n" content "\n")))))
                  (buffer-substring-no-properties (point-min) (point-max)))))
           (let ((ok (org-roam-pi--save-file new-content file)))
-            (if (not ok)
-                ok
+            (cond
+             ((eq ok t)
               (org-roam-pi--json `((status . "added")
                                     (title . ,child-title)
                                     (id . ,org-id)
-                                    (file . ,(file-relative-name file org-roam-pi-directory)))))))))))
+                                    (file . ,(file-relative-name file org-roam-pi-directory)))))
+             ((stringp ok) ok)
+             (t (org-roam-pi--error (format "save-file returned %S for %s" ok file))))))))))
 
 (defun org-roam-pi--count-stars (line)
   "Return the number of leading * characters in LINE."

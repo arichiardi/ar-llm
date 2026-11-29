@@ -54,6 +54,10 @@ import * as path from "path";
  *   2. Expanded `<skill name="...">` block — parsed from `event.prompt`
  *   3. LLM auto-invocation — last non-system message scanned for skill paths
  *
+ * Custom-triggered runs (voice, RPC: `messageType: "custom"`) never resolve
+ * skill params: they start with a clean skill state and run on provider and
+ * model defaults only (no explicit override, no auto-invocation).
+ *
  * Config file: `<agent-dir>/ar-llm/skill-request-params.json`
  * Default locations (checked in order):
  *   - $PI_CODING_AGENT_DIR/ar-llm/skill-request-params.json
@@ -344,6 +348,9 @@ export default function (pi: ExtensionAPI) {
 
   let activeSkill: string | null = null;
   let manualOverride = false;
+  // True for the duration of a custom-triggered run (voice, RPC): such runs
+  // never resolve skill params (see header).
+  let customRun = false;
   let activeProvider: string | null = null;
   let activeModelId: string | null = null;
   // Reverse lookup: skill file path -> skill name (populated in before_agent_start)
@@ -396,6 +403,16 @@ export default function (pi: ExtensionAPI) {
       log(`before_agent_start: initialised provider=${activeProvider} model=${activeModelId}`);
     }
 
+    // Custom-triggered runs carry a message, not a prompt: no skill block can
+    // be present, and by design they never resolve skill params. Reset the
+    // explicit state so it cannot leak into this run.
+    customRun = event.messageType === "custom";
+    if (customRun) {
+      activeSkill = null;
+      manualOverride = false;
+      return;
+    }
+
     const skills = event.systemPromptOptions?.skills;
 
     // Build reverse path->name lookup from loaded skills
@@ -431,7 +448,7 @@ export default function (pi: ExtensionAPI) {
   // Detect LLM auto-invocation: scan non-system messages for skill file references.
   // System prompt includes all skill paths in <available_skills>, so skip it.
   pi.on("before_provider_request", (event, ctx) => {
-    if (!activeSkill) {
+    if (!customRun && !activeSkill) {
       const messages = (event.payload as any).messages ?? [];
       // Find the last non-system message (most recent assistant/tool response)
       let lastMsg: any = null;
@@ -454,7 +471,8 @@ export default function (pi: ExtensionAPI) {
     }
 
     // Resolve params through the 4-level hierarchy.
-    const params = resolveParams(activeProvider, activeModelId, activeSkill);
+    // Custom runs resolve with no skill: provider/model defaults only.
+    const params = resolveParams(activeProvider, activeModelId, customRun ? null : activeSkill);
 
     if (params && Object.keys(params).length > 0) {
       const modifiedPayload = applySkillParams(event.payload, params);
@@ -471,6 +489,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_shutdown", () => {
     activeSkill = null;
     manualOverride = false;
+    customRun = false;
     activeProvider = null;
     activeModelId = null;
     skillPathToName.clear();

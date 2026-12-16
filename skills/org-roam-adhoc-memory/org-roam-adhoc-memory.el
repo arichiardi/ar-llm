@@ -806,8 +806,25 @@ Returns a JSON string with title, file, and content."
         (when (and full-content (> level 0))
           (org-roam-pi--with-org-buffer full-content
             (goto-char (point-min))
-            (when (re-search-forward (format "^\*\\{1,%d\\} %s$" level (regexp-quote (org-roam-pi--node-title node))) nil t)
-              (let ((start (point-marker)))
+            (let ((start nil))
+              ;; Locate the entry by ID with the Org function
+              ;; `org-find-entry-with-id'. It understands planning lines
+              ;; (SCHEDULED, DEADLINE, CLOSED), property order, TODO
+              ;; keywords, priorities, tags, and inline links. Content starts
+              ;; after the heading line, as before, so the title is not
+              ;; duplicated in the body.
+              (let ((pos (when id (org-find-entry-with-id id))))
+                (when pos
+                  (goto-char pos)
+                  (end-of-line)
+                  (setq start (point-marker))))
+              ;; Fallback for nodes whose :ID: cannot be located: exact title
+              ;; match on the heading line (plain titles).
+              (unless start
+                (goto-char (point-min))
+                (when (re-search-forward (format "^\*\\{1,%d\\} %s$" level (regexp-quote (org-roam-pi--node-title node))) nil t)
+                  (setq start (point-marker))))
+              (when start
                 (org-end-of-subtree t t)
                 (setq content (buffer-substring-no-properties start (point-marker)))))))
         (if content

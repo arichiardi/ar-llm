@@ -9,6 +9,10 @@ compatibility: Requires bash, jq, and a running emacsclient with org-roam. The s
 Act as a careful librarian of this vault: read before you write, and never
 invent structure.
 
+Link nodes with inline `[[id:UUID][Title]]` links in the body. Reserve
+`:ROAM_REFS:` for a node's external identity (URL, cite key, file), not node
+to node links. See [Linking nodes](#linking-nodes).
+
 Query and modify your org-roam zettelkasten via the dedicated bash scripts
 below.
 
@@ -239,6 +243,35 @@ scripts/links.sh --title "Title" [outgoing|incoming|both]
 
 Defaults to `both`. Shows connected nodes in requested direction(s).
 
+## Linking nodes
+
+To connect two nodes, put an inline id link in the body: `[[id:UUID][Title]]`.
+The link creates the edge and its backlink. Put it in the `CONTENT` argument of
+`create.sh`, `add-child.sh`, and `edit-entry.sh`.
+
+- Copy the target UUID verbatim from `search.sh` or `retrieve.sh` output.
+  Never invent, shorten, or reformat one.
+- A node links to any other node this way. The edge is the body text.
+
+`--refs` and the `:ROAM_REFS:` property are not for node-to-node links. They are
+for a node's external identity: a URL, a citation key, or a file path. A bare
+node UUID in `:ROAM_REFS:` is rejected: org-roam logs
+`Invalid ref <uuid>, skipping...` and the link never forms.
+
+```bash
+# Good: inline id link in the body. Links to node "Qwen3.8-Flash-Next".
+scripts/add-child.sh llm.org.gpg "" "Qwen3.6" "Sibling of [[id:56f90c91-88fb-401a-89bd-a3810ca0384b][Qwen3.8-Flash-Next]]."
+
+# Good: --refs for an external identity (a URL, a cite key, a file).
+scripts/create.sh "Strata" "Engine notes. Run on puffin." --refs "https://github.com/Niko1221/Strata/issues/6100"
+
+# Bad: a node UUID in --refs. org-roam logs "Invalid ref" and drops the link.
+scripts/create.sh "Qwen3.6" "Sibling note." --refs "56f90c91-88fb-401a-89bd-a3810ca0384b"
+```
+
+Success check: after the write, `links.sh --id <new-id> both` lists the target,
+and `db-sync.sh` reports no `Invalid ref` warning.
+
 ## Graph Traversal
 
 ```bash
@@ -255,7 +288,10 @@ scripts/create.sh "Title" "Content" [--file PATH] [--refs REF1 REF2]
 ```
 
 Auto-picks file path if `--file` omitted. Auto-encrypts to `.org.gpg`.
-Each `--refs` value is written to the node's `:ROAM_REFS:` property.
+Each `--refs` value is written to the node's `:ROAM_REFS:` property. Use it only
+for an external identity (URL, cite key, file), never a node UUID. Link nodes
+with inline `[[id:UUID][Title]]` links in `CONTENT`. See
+[Linking nodes](#linking-nodes).
 
 New top-level files use the file-level node template:
 
@@ -295,6 +331,9 @@ Use this to nest content under a node, or under a heading that has no ID.
   top-level heading at the end of the file.
 - The new heading gets its own ID and the level below the parent.
 - Each `--refs` value is written to the new heading's `:ROAM_REFS:` property.
+  Use it only for an external identity (URL, cite key, file), never a node UUID.
+  Link nodes with inline `[[id:UUID][Title]]` links in `CONTENT`. See
+  [Linking nodes](#linking-nodes).
 - The file is encrypted when it ends in `.org.gpg`.
 - Use `-` for list items in `CONTENT`. Lines that start with `*` are rejected.
 

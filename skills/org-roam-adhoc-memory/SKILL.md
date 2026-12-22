@@ -335,7 +335,8 @@ Use this to nest content under a node, or under a heading that has no ID.
   Link nodes with inline `[[id:UUID][Title]]` links in `CONTENT`. See
   [Linking nodes](#linking-nodes).
 - The file is encrypted when it ends in `.org.gpg`.
-- Use `-` for list items in `CONTENT`. Lines that start with `*` are rejected.
+- Use `-` for list items in `CONTENT`. Level-1 headings (lines starting
+  with `* `) are rejected; deeper subheadings (`**`) are allowed.
 
 ```bash
 scripts/add-child.sh contacts.org.gpg "People" "Jane Doe" "Colleague."
@@ -359,7 +360,8 @@ copy of it.
 - The headline, its property drawer and its ID stay unchanged.
 - Everything between the property drawer and the end of the section is
   replaced. Subheadings of `TITLE` are preserved.
-- Use `-` for list items in `CONTENT`. Lines that start with `*` are rejected.
+- Use `-` for list items in `CONTENT`. Level-1 headings (lines starting
+  with `* `) are rejected; deeper subheadings (`**`) are allowed.
 
 ```bash
 scripts/edit-entry.sh life.org.gpg "KeePass Password Safe" "KeePass stores all passwords."
@@ -419,8 +421,9 @@ org-roam node, not an org-roam daily. This command:
 - appends `** HH:MM TITLE` followed by `CONTENT` as a level-2 section
 - encrypts, because the file ends in `.org.gpg`
 
-Use `-` for list items inside `CONTENT`. Lines that start with `*` are
-rejected, because in Org they create headings and break the file structure.
+Use `-` for list items inside `CONTENT`. Level-1 headings (lines
+starting with `* `) are rejected, because in Org they escape the entry
+and break the file structure. Deeper subheadings (`**`) are allowed.
 
 ## List Nodes
 

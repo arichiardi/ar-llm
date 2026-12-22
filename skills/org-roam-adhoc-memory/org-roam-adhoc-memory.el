@@ -702,12 +702,14 @@ Returns the new content string. Existing content follows the header."
                 (substring with-drawer pos))))))
 
 (defun org-roam-pi--check-content (content)
-  "Signal an error when CONTENT has lines that start with *.
-Such lines become org headings and break the file structure.
-Returns nil when CONTENT is safe."
+  "Signal an error when CONTENT has lines that are level-1 org headings.
+A level-1 heading inside CONTENT escapes the heading it is inserted
+under and breaks the file structure. Deeper subheadings (lines
+starting with **) are allowed: note formats nest ** sections under
+their parent heading. Returns nil when CONTENT is safe."
   (dolist (line (split-string (or content "") "\n"))
-    (when (string-match-p "^\\*" line)
-      (error "content must not contain org headings (lines starting with *)")))
+    (when (string-match-p "^\\*[ \t]" line)
+      (error "content must not contain level-1 org headings (lines starting with \"* \")")))
   nil)
 
 (defun org-roam-pi--save-file (content file)

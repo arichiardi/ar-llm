@@ -3,7 +3,8 @@
 # Usage: append-journal.sh TITLE CONTENT [--date YYYY-MM-DD]
 #
 # TITLE becomes the entry heading. CONTENT becomes the body. Use "-" for
-# list items in CONTENT; lines that start with "*" are rejected.
+# list items in CONTENT; level-1 headings (lines starting with "* ") are
+# rejected, deeper subheadings ("**") are allowed.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/elisp-escape.sh"

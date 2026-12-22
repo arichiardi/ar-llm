@@ -661,6 +661,16 @@ count, or nil when no heading has that title."
           (cons (line-beginning-position) (org-roam-pi--count-stars line)))
       nil)))
 
+(defun org-roam-pi--heading-db-title (headline)
+  "Return HEADLINE's title the way Org-roam stores it in the database.
+Org-roam keeps the plain title without the TODO keyword, priority, and
+tags, with Org links in display format, so the stored title differs
+from the raw heading line. Mirror `org-roam-db-insert-node-data'.
+HEADLINE is an org-element headline object."
+  (save-excursion
+    (goto-char (org-element-property :begin headline))
+    (org-link-display-format (nth 4 (org-heading-components)))))
+
 (defun org-roam-pi--ensure-file-id-drawer (content)
   "Ensure CONTENT starts with a :PROPERTIES: drawer containing an :ID:.
 Generate the ID when missing. Returns the new content string."
@@ -820,12 +830,19 @@ Returns a JSON string with title, file, and content."
                   (goto-char pos)
                   (end-of-line)
                   (setq start (point-marker))))
-              ;; Fallback for nodes whose :ID: cannot be located: exact title
-              ;; match on the heading line (plain titles).
+              ;; Fallback for nodes whose :ID: cannot be located: match the
+              ;; heading title the way Org-roam stores it in the database. The
+              ;; raw heading line keeps the TODO keyword, inline links, and
+              ;; tags, while the stored title is the plain title with links in
+              ;; display format, so compare against the normalized title.
               (unless start
-                (goto-char (point-min))
-                (when (re-search-forward (format "^\*\\{1,%d\\} %s$" level (regexp-quote (org-roam-pi--node-title node))) nil t)
-                  (setq start (point-marker))))
+                (let ((want-title (org-roam-pi--node-title node)))
+                  (org-element-map (org-element-parse-buffer) 'headline
+                    (lambda (hl)
+                      (when (and (not start)
+                                 (string= (org-roam-pi--heading-db-title hl) want-title))
+                        (setq start (org-element-property :begin hl)))))
+                  (when start (goto-char start))))
               (when start
                 (org-end-of-subtree t t)
                 (setq content (buffer-substring-no-properties start (point-marker)))))))

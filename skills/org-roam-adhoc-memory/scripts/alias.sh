@@ -7,7 +7,12 @@
 # empty string (the default) removes the property.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "$SCRIPT_DIR/elisp-escape.sh"
 TARGET="${1:?Usage: alias.sh TARGET TITLE ALIASES}"
 TITLE="${2:?Title is required}"
 ALIASES="${3:-}"
+# Escape for interpolation into elisp string literals below.
+TARGET="$(elisp_escape "$TARGET")"
+TITLE="$(elisp_escape "$TITLE")"
+ALIASES="$(elisp_escape "$ALIASES")"
 "$SCRIPT_DIR/query.sh" "(org-roam-pi-set-aliases \"$TARGET\" \"$TITLE\" \"$ALIASES\")"

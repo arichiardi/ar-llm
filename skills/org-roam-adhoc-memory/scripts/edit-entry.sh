@@ -8,7 +8,12 @@
 # Subheadings of TITLE are preserved.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+. "$SCRIPT_DIR/elisp-escape.sh"
 TARGET="${1:?Usage: edit-entry.sh TARGET TITLE CONTENT}"
 TITLE="${2:?Entry title is required}"
 CONTENT="${3:?Content is required}"
+# Escape for interpolation into elisp string literals below.
+TARGET="$(elisp_escape "$TARGET")"
+TITLE="$(elisp_escape "$TITLE")"
+CONTENT="$(elisp_escape "$CONTENT")"
 "$SCRIPT_DIR/query.sh" "(org-roam-pi-edit-entry \"$TARGET\" \"$TITLE\" \"$CONTENT\")"

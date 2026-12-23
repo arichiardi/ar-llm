@@ -1,13 +1,14 @@
 ---
 name: pdf-bulk-rename
 description: |
-  Bulk rename PDFs in a folder (e.g. ~/Downloads) to
-  <YYYY-MM-DD>_<label>.pdf. Multi-page PDFs are split into pages first,
-  and each page is named with its own date. Reads the PDF text with
-  pdftotext, guesses the document subject, collects candidate dates with
-  their context, and only renames after the user confirms the label, the
-  dates, and the full rename mapping. Use when the user asks to rename,
-  tidy, or organize downloaded PDFs.
+  Bulk rename PDFs in a folder (e.g. ~/Downloads) to <date>_<label>.pdf,
+  where <date> uses a format the agent asks for up front (default
+  YYYYMMDD). Multi-page PDFs are split into pages first, and each page is
+  named with its own date. Reads the PDF text with pdftotext, guesses the
+  document subject, collects candidate dates with their context, and only
+  renames after the user confirms the date format, the label, the dates,
+  and the full rename mapping. Use when the user asks to rename, tidy, or
+  organize downloaded PDFs.
 ---
 
 # PDF Bulk Rename
@@ -15,25 +16,29 @@ description: |
 Rename PDFs in a folder to:
 
 ```
-<YYYY-MM-DD>_<label>.pdf
+<date>_<label>.pdf
 ```
+
+`<date>` uses the date format the agent asks the user for in step 2
+(default `YYYYMMDD`).
 
 Multi-page PDFs are split into pages first; each page becomes one file.
 
-Each page is named with **its own date** and the shared label. Example:
+Each page is named with **its own date** and the shared label. Example
+(default `YYYYMMDD`):
 
 ```
-2026-03-23_company.pdf
-2026-04-06_company.pdf
-2026-04-20_company.pdf
+20260323_company.pdf
+20260406_company.pdf
+20260420_company.pdf
 ```
 
 A `-<n>` suffix is used ONLY when two pages resolve to the same date
 (duplicate). The suffix scheme is confirmed with the user at that point.
 
 The agent MUST NOT rename anything until the user has explicitly confirmed
-three things, in this order: (1) the label, (2) the dates, (3) the full
-rename mapping.
+four things, in this order: (1) the date format, (2) the label, (3) the
+dates, (4) the full rename mapping.
 
 ## Workflow
 
@@ -70,8 +75,9 @@ rename mapping.
    so the pages do not mix.
 4. Verify the split produced exactly as many files as the page count.
 5. Keep the original `<source>.pdf`. Do not ask, do not delete it.
-6. The split pages join the batch as individual files. After step 5, tell
-   the user the result path and ask whether to move the files elsewhere.
+6. The split pages join the batch as individual files. After item 5,
+   tell the user the result path and ask whether to move the files
+   elsewhere.
 
 ### Step 1 — Read the content and guess the subject
 
@@ -90,7 +96,20 @@ rename mapping.
 3. If the PDFs are scanned images with no text layer, say so and ask the
    user for the label and date(s) directly. Do not guess.
 
-### Step 2 — Ask the user for the label
+### Step 2 — Ask the user for the date format
+
+- Ask which date format to use for filenames. Default is `YYYYMMDD`
+  (compact, no separators). Offer the common alternatives and let the user
+  pick or type their own. Ask as a yes/no question:
+  ```
+  Use YYYYMMDD for the date in filenames? (yes, or type a format like YYYY-MM-DD / DDMMYYYY)
+  ```
+  A `yes` confirms the default. Any other text is the chosen format.
+- The format controls only how the date is written in the filename. It
+  does not change which date is chosen in step 4. All later examples use
+  the format the user confirmed here.
+
+### Step 3 — Ask the user for the label
 
 - Ask the user to confirm the label with a yes/no question. Propose one
   label (a short lowercase word or phrase, e.g. `acme`, `invoice`,
@@ -108,7 +127,7 @@ rename mapping.
 - One label covers the whole batch. If pages are clearly different
   document types, mention it and ask whether one label still fits.
 
-### Step 3 — Collect candidate dates. NEVER PRESELECT A DATE YOURSELF
+### Step 4 — Collect candidate dates. NEVER PRESELECT A DATE YOURSELF
 
 1. Scan the extracted text of EACH page for all dates. Common formats in
    US/CA/UK documents: `MM/DD/YYYY`, `DD.MM.YYYY`, `YYYY-MM-DD`,
@@ -118,7 +137,16 @@ rename mapping.
    "Date of Birth", "Invoice Date", "Issued", "Due").
    If a date appears with a time, show the full raw value (date + time),
    but note that the filename will use the date only, no time.
-3. Present the candidates to the user as a markdown table with ONE ROW
+3. **CRITICAL COMPLETENESS CHECK** — mandatory before presenting the
+   table. A dropped date means a wrong filename, and the user cannot
+   pick a date they never see. Re-read the extracted text of each page
+   and look for every token that looks like a date (any format: numbers
+   with slashes or dashes, month names with a year, times that carry a
+   date). Do not use regexes. Every date you find must be present in
+   your candidate list or explicitly excluded with a reason (e.g. not a
+   full date, part of a phone number). If you find a date missing from
+   the list, add it before presenting the table.
+4. Present the candidates to the user as a markdown table with ONE ROW
    PER PAGE. MAXIMUM 10 DATA ROWS IN ANY TABLE YOU SHOW THE USER, no
    matter the layout. If the table has more than 10 data rows, show the
    first 10 and nothing else: state how many rows were omitted and offer
@@ -143,16 +171,7 @@ rename mapping.
    - If the date fields differ between pages, use one row per page + date
      (a `Field` column). The 10-row limit above applies to this layout
      too.
-5. **CRITICAL COMPLETENESS CHECK** — mandatory before presenting the
-   table. A dropped date means a wrong filename, and the user cannot
-   pick a date they never see. Re-read the extracted text of each page
-   and look for every token that looks like a date (any format: numbers
-   with slashes or dashes, month names with a year, times that carry a
-   date). Do not use regexes. Every date you find must be present in
-   your candidate list or explicitly excluded with a reason (e.g. not a
-   full date, part of a phone number). If you find a date missing from
-   the list, add it before presenting the table.
-4. Rules:
+5. Rules:
    - Do not pick a date for the user, even if one seems obvious.
    - If two dates share a format and context is ambiguous, state the
      ambiguity and ask a clarifying question.
@@ -162,37 +181,39 @@ rename mapping.
    - If every page has the same relevant date, present it once and confirm
      it once for all pages.
 
-### Step 4 — Propose the rename mapping and confirm
+### Step 5 — Propose the rename mapping and confirm
 
-1. Build the full mapping using each page's confirmed date, as a markdown
-   table. This table is the FINAL result: it must contain ALL rows, no
-   omissions, no matter how long it is. The 10-row limit from step 3
-   applies to candidate lists only, not to the mapping:
+1. Build the full mapping using each page's confirmed date, written in the
+   date format confirmed in step 2, as a markdown table. This table is the
+   FINAL result: it must contain ALL rows, no omissions, no matter how long
+   it is. The 10-row limit from step 4 applies to candidate lists only, not
+   to the mapping. (Examples use the default `YYYYMMDD` format.)
    ```
    | Source    | Target                 |
    |-----------|------------------------|
-   | page1.pdf | 2026-03-23_company.pdf |
-   | page2.pdf | 2026-04-06_company.pdf |
-   | page3.pdf | 2026-04-20_company.pdf |
+   | page1.pdf | 20260323_company.pdf   |
+   | page2.pdf | 20260406_company.pdf   |
+   | page3.pdf | 20260420_company.pdf   |
    ```
 2. **Duplicates.** If two or more pages resolve to the same
    `<date>_<label>` target, you must disambiguate. Present the duplicates
    to the user and propose the default scheme: append `-<n>` where n is
-   the original page index:
+   the original page index. (Examples use the default `YYYYMMDD` format.)
    ```
    Pages 1 and 3 both date to 2026-03-23. Proposed:
 
    | Source    | Target                    |
    |-----------|---------------------------|
-   | page1.pdf | 2026-03-23_company.pdf    |
-   | page3.pdf | 2026-03-23_company-3.pdf  |
+   | page1.pdf | 20260323_company.pdf      |
+   | page3.pdf | 20260323_company-3.pdf    |
    ```
    Offer the alternative: give one of the pages a different label
-   (e.g. `2026-03-23_company-early.pdf`). Wait for the user's choice.
+   (e.g. `20260323_company-early.pdf`). Wait for the user's choice.
    Never pick a suffix scheme silently.
-3. Check for collisions with EXISTING files BEFORE proposing:
+3. Check for collisions with EXISTING files BEFORE proposing. Use the
+   date format confirmed in step 2:
    ```bash
-   ls <dir>/<YYYY-MM-DD>_<label>*.pdf 2>/dev/null
+   ls <dir>/<date>_<label>*.pdf 2>/dev/null
    ```
    If any target name already exists, report it and stop. Ask the user how
    to proceed (change the label, change the date, or abort). Do not
@@ -205,13 +226,13 @@ rename mapping.
    the destination: update the mapping targets to that directory, show
    the updated mapping, and confirm once more before executing.
 
-### Step 5 — Execute the rename
+### Step 6 — Execute the rename
 
-Only after explicit confirmation:
+Only after explicit confirmation (examples use the default `YYYYMMDD`):
 
 ```bash
-mv <dir>/page1.pdf <dir>/2026-03-23_company.pdf
-mv <dir>/page2.pdf <dir>/2026-04-06_company.pdf
+mv <dir>/page1.pdf <dir>/20260323_company.pdf
+mv <dir>/page2.pdf <dir>/20260406_company.pdf
 # ... one mv per file
 ```
 
@@ -239,15 +260,16 @@ mv <dir>/page2.pdf <dir>/2026-04-06_company.pdf
   - If the error is a missing command (`command not found`), add the note:
     "Make sure you have the required tools installed: `pdftotext`,
     `pdfseparate`, `pdfinfo` (all from the `poppler-utils` package)."
-- Never rename without three explicit user confirmations: label, dates,
-  mapping.
+- Never rename without four explicit user confirmations: date format,
+  label, dates, mapping.
 - **CRITICAL:** every date found in the documents must appear in the
   candidate table, or be excluded with a stated reason. Always run the
-  step 3 completeness check before presenting. A date the user never
+  step 4 completeness check before presenting. A date the user never
   sees cannot be chosen.
 - Never preselect a date. Always present all candidates with context.
-- Filenames use the date only (`YYYY-MM-DD`), never a time, even if the
-  document shows date + time.
+- Filenames use the date only, in the format confirmed in step 2
+  (default `YYYYMMDD`), never a time, even if the document shows date +
+  time.
 - A `-<n>` suffix is used only for duplicate dates, and only after the
   user confirms the suffix scheme.
 - Never overwrite an existing file. Check targets first.

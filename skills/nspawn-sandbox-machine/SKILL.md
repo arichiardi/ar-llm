@@ -259,10 +259,9 @@ TMP_DIR=<dir> /usr/local/sbin/init-machine.sh <user> <home> --ssh-agent
 ```
 
 Why: the init script is versioned in this skill, not embedded here. It
-creates the user and imports only the exported keys (private and
-`.pub`); the gpg config
-files are bound read-only from the host, so nothing local is written.
-Inside the machine, run per-user commands with
+creates the user and imports only the exported keys (private and `.pub`);
+the gpg config files are bound read-only from the host, so nothing local
+is written. Inside the machine, run per-user commands with
 `runuser -u <user> --`, never `sudo -u` (a minimal bootstrap rootfs may
 not carry `sudo`).
 With `--ssh-agent`, `SSH_AUTH_SOCK` points at the gpg-agent SSH socket

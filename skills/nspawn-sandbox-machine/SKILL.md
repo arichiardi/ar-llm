@@ -47,7 +47,7 @@ from a prior run.
 | `<home>` | the operator's home inside the machine (default: the operator's own home path); **ask the operator** to confirm |
 | `<ssh-key-files>` | SSH private key files to provision into the machine (may be none; keys may live only in the keyring); **ask the operator** |
 | `<gpg-keyids>` | GPG secret keyids to export for the machine (SSH + signing); **ask the operator** |
-| `<staging>` | staging dir for the key export; the operator picks it (default `tmp=$(mktemp -d)` on the host), bound read-only into the machine for key import |
+| `<staging>` | staging dir for the key export; the operator sets `TMP_DIR` to a dir they can look at easily (e.g. `~/tmp`), default `tmp=$(mktemp -d)` on the host; bound read-only into the machine at `/staging` for key import |
 
 MUST CONFIRM on-box before Phase 3:
 
@@ -134,7 +134,8 @@ Stage the exports in a temp dir, then import them in Phase 3.
 
 ```bash
 # [admin] — interactive pinentry prompts; this is the security boundary
-tmp="${STAGING:-$(mktemp -d)}"
+# Set TMP_DIR to a dir you can look at easily (e.g. ~/tmp); default is mktemp.
+tmp="${TMP_DIR:-$(mktemp -d)}"
 echo "staging: $tmp"
 
 # SSH key files (file-based keys only; skip if none)

@@ -1,6 +1,6 @@
 ---
 name: nspawn-sandbox-machine
-description: Set up a systemd-nspawn agent machine (Arch bootstrap rootfs) for running pi as an agent user: pull the image, write the machine settings file with binds, export SSH/GPG keys into a staging dir, provision the user with the idempotent init script, start and verify.
+description: Set up a systemd-nspawn agent machine (Arch bootstrap rootfs) for running pi as an agent user: pull the image, write the machine settings file with binds, export SSH/GPG keys into a fixed key dir, provision the user with the idempotent init script, start and verify.
 ---
 
 # nspawn-sandbox-machine
@@ -47,7 +47,7 @@ from a prior run.
 | `<home>` | the operator's home inside the machine (default: the operator's own home path); **ask the operator** to confirm |
 | `<ssh-key-files>` | SSH private key files to provision into the machine (may be none; keys may live only in the keyring); **ask the operator** |
 | `<gpg-keyids>` | GPG secret keyids to export for the machine (SSH + signing); **ask the operator** |
-| `<staging>` | staging dir for the key export; the operator sets `TMP_DIR` to a dir they can look at easily (e.g. `~/tmp`), default `tmp=$(mktemp -d)` on the host; bound read-only into the machine at `/staging` for key import |
+| `<tmp-dir>` | key export dir: the operator sets `TMP_DIR` to a dir they can look at easily (e.g. `~/tmp`); exports land in the fixed subdir `$TMP_DIR/<machine>`, bound read-only into the machine at the same path for key import |
 
 MUST CONFIRM on-box before Phase 3:
 
@@ -130,44 +130,47 @@ Rollback: `sudo rm /etc/systemd/nspawn/<machine>.nspawn`.
 
 ## Phase 2: export keys on the host
 
-Stage the exports in a temp dir, then import them in Phase 3.
+Export into the fixed subdir `$TMP_DIR/<machine>`, then import in Phase 3.
 
 ```bash
 # [admin] — interactive pinentry prompts; this is the security boundary
-# Set TMP_DIR to a dir you can look at easily (e.g. ~/tmp); default is mktemp.
-tmp="${TMP_DIR:-$(mktemp -d)}"
-echo "staging: $tmp"
+# Set TMP_DIR to a dir you can look at easily (e.g. ~/tmp).
+export TMP_DIR="${TMP_DIR:-$HOME/tmp}"
+dir="$TMP_DIR/<machine>"
+install -d -m 700 "$dir"
+echo "exporting into: $dir"
 
 # SSH key files (file-based keys only; skip if none)
 for k in <ssh-key-files>; do
-    install -m 600 "$HOME/.ssh/$k" "$tmp/$k"
+    install -m 600 "$HOME/.ssh/$k" "$dir/$k"
 done
 
 # GPG secret keys (covers SSH via the agent and commit signing)
 for id in <gpg-keyids>; do
-    gpg --export-secret-keys "$id" | install -m 600 /dev/stdin "$tmp/$id.asc"
+    gpg --export-secret-keys "$id" | install -m 600 /dev/stdin "$dir/$id.asc"
 done
 ```
 
 Why: the machine must use the operator's keys, but only the chosen ones.
 Exporting on the host keeps the passphrase prompt in the operator's own
-terminal; nothing is generated inside the machine.
+terminal; nothing is generated inside the machine. The fixed subdir
+name makes the export visible and easy to clean up.
 
-Expect: `<staging>` holds one file per key, mode `600` (the `install` and
-`mktemp` modes). Record the staging path for Phase 3.
+Expect: `$dir` holds one file per key, mode `600` (the `install` modes).
+Record the path for Phase 3.
 
-Rollback: `rm -rf <staging>` (the exports are copies; the host keyring is
+Rollback: `rm -rf "$dir"` (the exports are copies; the host keyring is
 untouched).
 
 ## Phase 3: init script inside the machine
 
-Bind the staging dir read-only, then run the init script once. It is
-idempotent: re-running it is a no-op for existing state.
+Bind the key dir read-only at the same path, then run the init script
+once. It is idempotent: re-running it is a no-op for existing state.
 
 ```bash
 # [admin]
 machinectl start <machine>
-machinectl bind --read-only <machine> <staging> /staging
+machinectl bind --read-only <machine> "$dir" "$dir"
 ```
 
 ```bash
@@ -179,7 +182,7 @@ sudo install -m 755 -o root -g root \
 
 ```bash
 # [machine] as root
-/usr/local/sbin/init-machine.sh <user> <home> /staging
+TMP_DIR="$dir" /usr/local/sbin/init-machine.sh <user> <home>
 ```
 
 Why: the init script is versioned in this skill, not embedded here. It
@@ -190,7 +193,7 @@ launched gpg-agent (the `no-autostart` guard, matching the
 Expect: `id <user>` succeeds; `ls -la <home>/.ssh` shows the keys at
 `600`; `sudo -u <user> gpg --list-secret-keys` lists `<gpg-keyids>`.
 
-Rollback: `userdel -r <user>`; `machinectl unbind-volume <machine> /staging`.
+Rollback: `userdel -r <user>`; `machinectl unbind-volume <machine> "$dir"`.
 
 ## Phase 4: start and verify
 
@@ -215,9 +218,9 @@ Rollback: `machinectl disable --now <machine>`.
 |---------|-------|----------|
 | `pull-tar` fails | download host unreachable | retry; nothing written yet |
 | machine boots but `HOME` is wrong | `<home>` confirmed wrong in Preflight | fix the settings file, `machinectl reboot <machine>` |
-| `ssh-add -l` lists extra keys | staging held more than `<ssh-key-files>`/`<gpg-keyids>` | re-run Phase 2 with the confirmed lists, re-import |
+| `ssh-add -l` lists extra keys | key dir held more than `<ssh-key-files>`/`<gpg-keyids>` | re-run Phase 2 with the confirmed lists, re-import |
 | init script leaves a half-provisioned user | script failed midway | `userdel -r <user>`, re-run Phase 3 |
-| staging dir remains bound | Phase 3 did not finish | `machinectl unbind-volume <machine> /staging`; `rm -rf <staging>` |
+| key dir remains bound | Phase 3 did not finish | `machinectl unbind-volume <machine> "$dir"`; `rm -rf "$dir"` |
 
 ## Deferred
 

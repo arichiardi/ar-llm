@@ -27,7 +27,8 @@ Runs in three kinds of shell:
   <machine>` (root). The operator opens it; the runbook only names which
   shell a step needs.
 - `[either]` read-only, safe in both shells.
-- Never write `sudo -u <user> <cmd>`. Open the shell as the user instead.
+- Never write `sudo -u <user> <cmd>`. Open the shell as the user instead;
+  inside the machine use `runuser -u <user> --`.
 - `~` differs between shells. Write absolute paths for staged files.
 - A block that mixes realms is two steps: run its `[admin]` lines in the
   admin shell, then switch to `[machine]` for the rest.
@@ -222,6 +223,9 @@ Why: the init script is versioned in this skill, not embedded here. It
 creates the user and imports only the exported keys (private and
 `.pub`); the gpg config
 files are bound read-only from the host, so nothing local is written.
+Inside the machine, run per-user commands with
+`runuser -u <user> --`, never `sudo -u` (a minimal bootstrap rootfs may
+not carry `sudo`).
 With `--ssh-agent`, `SSH_AUTH_SOCK` points at the gpg-agent SSH socket
 (the host's `gpg-agent.conf` carries `enable-ssh-support`); only the
 imported keys are served. The machine needs a pinentry for
@@ -229,7 +233,7 @@ passphrases: install `pinentry` inside the machine if the host's
 `pinentry-program` path does not exist there.
 
 Expect: `id <user>` succeeds; `ls -la <home>/.ssh` shows the keys;
-`sudo -u <user> gpg --list-secret-keys` lists `<gpg-keyids>`.
+`runuser -u <user> -- gpg --list-secret-keys` lists `<gpg-keyids>`.
 
 Rollback: `userdel -r <user>`; `machinectl unbind-volume <machine> "$dir"`.
 

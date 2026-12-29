@@ -37,7 +37,7 @@ done
 # only the keys are copied over. No local gpg.conf write.
 install -d -o "$user" -g "$user" -m 700 "$home/.gnupg"
 for asc in "$tmp_dir"/*.asc; do
-    [[ -e "$asc" ]] && sudo -u "$user" gpg --import "$asc"
+    [[ -e "$asc" ]] && runuser -u "$user" -- gpg --import "$asc"
 done
 
 # ssh-agent: point SSH_AUTH_SOCK at the gpg-agent SSH socket

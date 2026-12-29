@@ -1,6 +1,6 @@
 ---
 name: nspawn-sandbox-machine
-description: Set up a systemd-nspawn agent machine (Arch bootstrap rootfs) for running pi as an agent user: pull the image, write the machine settings file with binds, export SSH/GPG keys into a fixed key dir, provision the user with the idempotent init script, start and verify.
+description: Set up a systemd-nspawn agent machine (Arch bootstrap rootfs) for running pi as an agent user: pull the image, write the machine settings file with binds, export SSH/GPG keys into a fixed key dir, provision the user with the idempotent init script, start and verify, then remove the exported keys.
 ---
 
 # nspawn-sandbox-machine
@@ -67,7 +67,7 @@ MUST CONFIRM on-box before Phase 3:
 - [ ] Phase 1: machine settings file with binds
 - [ ] Phase 2: export keys on the host (SSH + GPG)
 - [ ] Phase 3: init script inside the machine (user, keys, agent)
-- [ ] Phase 4: start and verify
+- [ ] Phase 4: start, verify, and clean up the key dir
 
 ## Phase 0: pull the Arch bootstrap image
 
@@ -190,7 +190,8 @@ exported next to the private keys and installed in Phase 3; the settings
 file binds no glob.
 
 Expect: `$dir` holds one file per key (private `600`, `.pub` `644`).
-Record the path for Phase 3.
+`Record:` `<dir>`: the fixed path Phase 3 binds and the init script reads.
+Later blocks name it `<dir>`.
 
 Rollback: `rm -rf "$dir"` (the exports are copies; the host keyring is
 untouched).
@@ -203,7 +204,7 @@ once. It is idempotent: re-running it is a no-op for existing state.
 ```bash
 # [admin]
 machinectl start <machine>
-machinectl bind --read-only <machine> "$dir" "$dir"
+machinectl bind --read-only <machine> <dir> <dir>
 ```
 
 ```bash
@@ -216,7 +217,7 @@ sudo install -m 755 -o root -g root \
 ```bash
 # [machine] as root
 # Pass --ssh-agent only if <ssh-agent> is yes.
-TMP_DIR="$dir" /usr/local/sbin/init-machine.sh <user> <home> --ssh-agent
+TMP_DIR=<dir> /usr/local/sbin/init-machine.sh <user> <home> --ssh-agent
 ```
 
 Why: the init script is versioned in this skill, not embedded here. It
@@ -235,7 +236,8 @@ passphrases: install `pinentry` inside the machine if the host's
 Expect: `id <user>` succeeds; `ls -la <home>/.ssh` shows the keys;
 `runuser -u <user> -- gpg --list-secret-keys` lists `<gpg-keyids>`.
 
-Rollback: `userdel -r <user>`; `machinectl unbind-volume <machine> "$dir"`.
+Rollback: `userdel -r <user>`; `umount <dir>` in a `[machine]` shell;
+`rm -rf <dir>` on the host.
 
 ## Phase 4: start and verify
 
@@ -254,6 +256,28 @@ lists only the provisioned keys.
 
 Rollback: `machinectl disable --now <machine>`.
 
+Then clean up the key dir: the exported private keys must not stay on the
+host disk, and the read-only bind must not persist. The machine keeps
+running.
+
+```bash
+# [machine] as root
+umount <dir>
+```
+
+```bash
+# [admin]
+rm -rf <dir>
+```
+
+Why: the exports are copies; deleting them leaves the host keyring
+untouched and removes the keys from the machine's reach.
+
+Expect: `rm` reports nothing; inside the machine `ls <dir>` fails.
+
+Rollback: `machinectl disable --now <machine>`; re-run Phase 2 if the keys
+are needed again.
+
 ## Stop signs
 
 | symptom | cause | rollback |
@@ -263,7 +287,7 @@ Rollback: `machinectl disable --now <machine>`.
 | `ssh-add -l` lists extra keys | key dir held more than `<ssh-key-files>`/`<gpg-keyids>` | re-run Phase 2 with the confirmed lists, re-import |
 | init script leaves a half-provisioned user | script failed midway | `userdel -r <user>`, re-run Phase 3 |
 | machine fails to start after Phase 1 | a `Bind=` source does not exist on the host | drop or create the path in the settings file, then `machinectl start <machine>` |
-| key dir remains bound | Phase 3 did not finish | `machinectl unbind-volume <machine> "$dir"`; `rm -rf "$dir"` |
+| key dir remains bound | Phase 3 did not finish | `umount <dir>` in `[machine]`; `rm -rf <dir>` on the host |
 
 ## Deferred
 

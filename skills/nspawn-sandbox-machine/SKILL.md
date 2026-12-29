@@ -154,7 +154,9 @@ files are bound read-only for coherence; only the keys are copied over
 Phase 2 and installed in Phase 3, so no glob appears here.
 `PrivateUsers=yes` keeps container root unprivileged on the host.
 
-Expect: `machinectl show <machine> -p SettingsFile` names the file.
+Expect: `/etc/systemd/nspawn/<machine>.nspawn` exists, and
+`grep -c '^Bind' /etc/systemd/nspawn/<machine>.nspawn` equals the number of
+entries in the confirmed `<binds>` list.
 
 Rollback: `sudo rm /etc/systemd/nspawn/<machine>.nspawn`.
 
@@ -244,17 +246,19 @@ Rollback: `userdel -r <user>`; `umount <dir>` in a `[machine]` shell;
 ```bash
 # [admin]
 machinectl enable <machine>
-machinectl start <machine>
-machinectl shell <user>@<machine> 'id; echo HOME=$HOME; ssh-add -l'
+machinectl start <machine> || machinectl status <machine>
+machinectl shell <user>@<machine> 'export SSH_AUTH_SOCK="$HOME/.gnupg/S.gpg-agent.ssh"; gpg-connect-agent /bye >/dev/null; id; echo HOME=$HOME; ssh-add -l'
 ```
 
 Why: confirm the machine boots, the user exists, and the agent serves only
-the provisioned keys.
+the provisioned keys. Phase 3 already started the machine, so `start` is
+guarded with `|| machinectl status` to keep the step idempotent. The check
+sets `SSH_AUTH_SOCK` inline and starts the agent with `gpg-connect-agent`:
+a `machinectl shell` command runs a non-interactive shell, which does not
+source `.bashrc`.
 
 Expect: the shell prints `uid=<user>`, `HOME=<home>`, and `ssh-add -l`
 lists only the provisioned keys.
-
-Rollback: `machinectl disable --now <machine>`.
 
 Then clean up the key dir: the exported private keys must not stay on the
 host disk, and the read-only bind must not persist. The machine keeps

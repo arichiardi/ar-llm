@@ -36,6 +36,42 @@ Runs in three kinds of shell:
   `/etc/systemd/nspawn/*.nspawn`) may omit `-o root -g root`; stated once
   here instead of repeating it on every line.
 
+## Handing commands to the operator
+
+The operator copies the last message of your turn with `/copy` (the harness
+Terminal Copy rule: the final message carries commands only, no fence, no
+prose). Split every hand-off into two messages:
+
+1. Explanation message: the shell label, the blast radius in one sentence,
+   `Why:`, and `Expect:`. No commands.
+2. Final message: commands only, one per line. Join the commands of one
+   group on one line with `; ` so one paste runs the group.
+
+One command group per turn. Never merge two shells into one command-only
+message; state the shell to switch to in the explanation message. Rollback
+blocks follow the same rule.
+
+## Where this skill runs
+
+- **On the box** (preferred): run the read-only `[either]` checks yourself;
+  hand every write step to the operator.
+- **Sandboxed, no route to the box**: say so at the start, then hand every
+  command, read-only included, as a copy-ready block, and verify the
+  operator's pasted output. Never claim a step is verified from unobserved
+  output.
+
+## Resume a run
+
+On a resume: read the Checklist, re-run the Preflight, and verify the live
+state of every checked phase with read-only checks before continuing. Never
+re-run, and never recommend re-running, a checked write phase.
+
+## Long-running steps
+
+`machinectl pull-tar` downloads the Arch bootstrap (tens of MB) and can run
+for minutes on a slow link. The operator runs it; monitor read-only with
+`ls /var/lib/machines/`. Never start a second pull while one is running.
+
 ## Preflight — resolve host facts on the box
 
 Run on the target box and fill every `<placeholder>`. Do not carry values
@@ -292,6 +328,31 @@ are needed again.
 | init script leaves a half-provisioned user | script failed midway | `userdel -r <user>`, re-run Phase 3 |
 | machine fails to start after Phase 1 | a `Bind=` source does not exist on the host | drop or create the path in the settings file, then `machinectl start <machine>` |
 | key dir remains bound | Phase 3 did not finish | `umount <dir>` in `[machine]`; `rm -rf <dir>` on the host |
+
+## Finish conditions
+
+A run is complete only when:
+
+- [ ] Every Checklist row is checked.
+- [ ] Phase 4 verified: `id`, `HOME`, and `ssh-add -l` lists only the
+      provisioned keys.
+- [ ] The key dir is gone: unmounted inside the machine, deleted on the
+      host.
+- [ ] Every `Expect:` verdict was recorded from operator-observed output.
+
+## Self-check before you report completion
+
+- [ ] You executed no state-changing command on the box; every write was a
+      copy-ready block that the operator ran.
+- [ ] Every hand-off used two messages: explanation first, then a final
+      message with commands only, `; `-joined per command group.
+- [ ] Preflight values were confirmed with the operator this run, never
+      carried from a prior run or memory.
+- [ ] Every bind source passed the Phase 1 existence check; no glob and no
+      missing path appears in any `Bind=`/`BindReadOnly=` line.
+- [ ] No `sudo -u` appears in any block or in the init script; per-user
+      commands inside the machine use `runuser -u <user> --`.
+- [ ] The key dir was deleted after verification.
 
 ## Deferred
 

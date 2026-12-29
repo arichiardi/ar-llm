@@ -2,8 +2,9 @@
 # init-machine.sh <user> <home> [--ssh-agent]
 #
 # One-shot, idempotent provisioning inside a fresh systemd-nspawn
-# machine. Creates the user, installs only the exported keys from
-# $TMP_DIR (the fixed key dir, bound read-only from the host).
+# machine. Creates the user, installs only the exported keys (private
+# and .pub) from $TMP_DIR (the fixed key dir, bound read-only from the
+# host).
 # With --ssh-agent, the gpg-agent also serves as the SSH agent
 # (SSH_AUTH_SOCK points at its SSH socket); only the imported
 # keys are served. Run as root inside the machine.
@@ -21,10 +22,10 @@ if ! id -u "$user" >/dev/null 2>&1; then
     useradd -m -d "$home" -s /bin/bash "$user"
 fi
 
-# ssh: private keys from $TMP_DIR (.pub files are bound read-only
-# at the same path by the machine settings)
+# ssh: private and .pub keys exported from $TMP_DIR
 install -d -o "$user" -g "$user" -m 700 "$home/.ssh"
 for k in "$tmp_dir"/*; do
+    [[ -e "$k" ]] || continue
     case "$k" in
         *.asc) ;;
         *) install -m 600 -o "$user" -g "$user" "$k" "$home/.ssh/" ;;

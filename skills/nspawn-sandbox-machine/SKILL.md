@@ -45,6 +45,7 @@ from a prior run.
 | `<machine>` | default `agent-sandbox`; **ask the operator** to confirm |
 | `<user>` | default `$USER-agent`; **ask the operator** to confirm |
 | `<home>` | the operator's home inside the machine (default: the operator's own home path); **ask the operator** to confirm |
+| `<binds>` | the host paths to bind into the machine: RW working state (repos, pi config and sessions, caches) and RO references; **ask the operator** to confirm the list (Phase 1 carries one operator's confirmed list as a worked example) |
 | `<ssh-key-files>` | SSH private key files to provision into the machine (may be none; keys may live only in the keyring); **ask the operator** |
 | `<gpg-keyids>` | GPG secret keyids to export for the machine (SSH + signing); **ask the operator** |
 | `<ssh-agent>` | use the gpg-agent as the SSH agent inside the machine? (yes/no; only the imported `<gpg-keyids>` are served); **ask the operator** |
@@ -55,6 +56,8 @@ MUST CONFIRM on-box before Phase 3:
 - The operator confirms `<machine>`, `<user>`, and `<home>`.
 - The operator confirms `<ssh-key-files>` and `<gpg-keyids>` (empty is fine).
 - The operator confirms `<ssh-agent>` (gpg-agent as SSH agent, yes/no).
+- The operator confirms `<binds>`; every source exists on the box (the
+  Phase 1 existence check proves it).
 - `machinectl pull-tar` can reach the Arch download host (Phase 0 `Expect`).
 
 ## Checklist
@@ -82,6 +85,28 @@ Rollback: `sudo rm -rf /var/lib/machines/<machine>`.
 
 ## Phase 1: machine settings file with binds
 
+systemd.nspawn `Bind=` sources are literal paths: no globs, and a missing
+source fails the mount and the machine will not start. Test every source
+from the confirmed `<binds>` list first.
+
+```bash
+# [either] read-only
+for p in <binds>; do
+    [[ -e "$p" ]] || echo "missing: $p"
+done
+```
+
+Why: a bind path that does not exist on the host aborts the first
+`machinectl start`, and the error names the mount, not the cause. The check
+turns that into a readable list.
+
+Expect: no `missing:` lines. Drop a missing path from the list (or create
+it on the host), then re-run the check.
+
+Then write the settings file from the confirmed list. The block below is
+one operator's confirmed list, a worked example: replace the
+`Bind=`/`BindReadOnly=` lines with your own.
+
 ```bash
 # [admin]
 sudo install -d -o root -g root -m 755 /etc/systemd/nspawn
@@ -94,13 +119,10 @@ Environment=HOME=<home>
 [Files]
 BindReadOnly=/etc/ca-certificates
 BindReadOnly=/etc/ssl
-BindReadOnly=/etc/systemd/system
-BindReadOnly=/opt
 BindReadOnly=/usr/share/ca-certificates
 BindReadOnly=<home>/.tool-versions
 BindReadOnly=<home>/.ssh/config
 BindReadOnly=<home>/.ssh/authorized_keys
-BindReadOnly=<home>/.ssh/*.pub
 BindReadOnly=<home>/.gnupg/gpg.conf
 BindReadOnly=<home>/.gnupg/gpg-agent.conf
 Bind=<home>/.agents
@@ -127,8 +149,9 @@ Why: the settings file persists the binds and boot mode, replacing the shell
 profile plumbing. RW binds are the working state (git, pi config and
 sessions, caches); RO binds are read-only references. The gpg config
 files are bound read-only for coherence; only the keys are copied over
-(Phase 2/3). `PrivateUsers=yes` keeps container root unprivileged on the
-host. Bind only config files that exist on the host.
+(Phase 2/3). The `.pub` files are exported with the private keys in
+Phase 2 and installed in Phase 3, so no glob appears here.
+`PrivateUsers=yes` keeps container root unprivileged on the host.
 
 Expect: `machinectl show <machine> -p SettingsFile` names the file.
 
@@ -149,6 +172,7 @@ echo "exporting into: $dir"
 # SSH key files (file-based keys only; skip if none)
 for k in <ssh-key-files>; do
     install -m 600 "$HOME/.ssh/$k" "$dir/$k"
+    [[ -f "$HOME/.ssh/$k.pub" ]] && install -m 644 "$HOME/.ssh/$k.pub" "$dir/$k.pub"
 done
 
 # GPG secret keys (covers SSH via the agent and commit signing)
@@ -160,9 +184,11 @@ done
 Why: the machine must use the operator's keys, but only the chosen ones.
 Exporting on the host keeps the passphrase prompt in the operator's own
 terminal; nothing is generated inside the machine. The fixed subdir
-name makes the export visible and easy to clean up.
+name makes the export visible and easy to clean up. The `.pub` files are
+exported next to the private keys and installed in Phase 3; the settings
+file binds no glob.
 
-Expect: `$dir` holds one file per key, mode `600` (the `install` modes).
+Expect: `$dir` holds one file per key (private `600`, `.pub` `644`).
 Record the path for Phase 3.
 
 Rollback: `rm -rf "$dir"` (the exports are copies; the host keyring is
@@ -193,7 +219,8 @@ TMP_DIR="$dir" /usr/local/sbin/init-machine.sh <user> <home> --ssh-agent
 ```
 
 Why: the init script is versioned in this skill, not embedded here. It
-creates the user and imports only the exported keys; the gpg config
+creates the user and imports only the exported keys (private and
+`.pub`); the gpg config
 files are bound read-only from the host, so nothing local is written.
 With `--ssh-agent`, `SSH_AUTH_SOCK` points at the gpg-agent SSH socket
 (the host's `gpg-agent.conf` carries `enable-ssh-support`); only the
@@ -201,8 +228,8 @@ imported keys are served. The machine needs a pinentry for
 passphrases: install `pinentry` inside the machine if the host's
 `pinentry-program` path does not exist there.
 
-Expect: `id <user>` succeeds; `ls -la <home>/.ssh` shows the keys at
-`600`; `sudo -u <user> gpg --list-secret-keys` lists `<gpg-keyids>`.
+Expect: `id <user>` succeeds; `ls -la <home>/.ssh` shows the keys;
+`sudo -u <user> gpg --list-secret-keys` lists `<gpg-keyids>`.
 
 Rollback: `userdel -r <user>`; `machinectl unbind-volume <machine> "$dir"`.
 
@@ -231,6 +258,7 @@ Rollback: `machinectl disable --now <machine>`.
 | machine boots but `HOME` is wrong | `<home>` confirmed wrong in Preflight | fix the settings file, `machinectl reboot <machine>` |
 | `ssh-add -l` lists extra keys | key dir held more than `<ssh-key-files>`/`<gpg-keyids>` | re-run Phase 2 with the confirmed lists, re-import |
 | init script leaves a half-provisioned user | script failed midway | `userdel -r <user>`, re-run Phase 3 |
+| machine fails to start after Phase 1 | a `Bind=` source does not exist on the host | drop or create the path in the settings file, then `machinectl start <machine>` |
 | key dir remains bound | Phase 3 did not finish | `machinectl unbind-volume <machine> "$dir"`; `rm -rf "$dir"` |
 
 ## Deferred

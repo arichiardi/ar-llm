@@ -99,6 +99,8 @@ BindReadOnly=<home>/.tool-versions
 BindReadOnly=<home>/.ssh/config
 BindReadOnly=<home>/.ssh/authorized_keys
 BindReadOnly=<home>/.ssh/*.pub
+BindReadOnly=<home>/.gnupg/gpg.conf
+BindReadOnly=<home>/.gnupg/gpg-agent.conf
 Bind=<home>/.agents
 Bind=<home>/.babashka
 Bind=<home>/.cache/clojure
@@ -121,8 +123,10 @@ EOF
 
 Why: the settings file persists the binds and boot mode, replacing the shell
 profile plumbing. RW binds are the working state (git, pi config and
-sessions, caches); RO binds are read-only references. `PrivateUsers=yes`
-keeps container root unprivileged on the host.
+sessions, caches); RO binds are read-only references. The gpg config
+files are bound read-only for coherence; only the keys are copied over
+(Phase 2/3). `PrivateUsers=yes` keeps container root unprivileged on the
+host. Bind only config files that exist on the host.
 
 Expect: `machinectl show <machine> -p SettingsFile` names the file.
 
@@ -186,9 +190,8 @@ TMP_DIR="$dir" /usr/local/sbin/init-machine.sh <user> <home>
 ```
 
 Why: the init script is versioned in this skill, not embedded here. It
-creates the user, installs only the exported keys, and leaves a manually
-launched gpg-agent (the `no-autostart` guard, matching the
-`gpg-user-agents` runbook) instead of a systemd-managed one.
+creates the user and imports only the exported keys; the gpg config
+files are bound read-only from the host, so nothing local is written.
 
 Expect: `id <user>` succeeds; `ls -la <home>/.ssh` shows the keys at
 `600`; `sudo -u <user> gpg --list-secret-keys` lists `<gpg-keyids>`.

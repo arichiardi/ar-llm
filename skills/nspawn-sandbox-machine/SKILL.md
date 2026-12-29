@@ -47,12 +47,14 @@ from a prior run.
 | `<home>` | the operator's home inside the machine (default: the operator's own home path); **ask the operator** to confirm |
 | `<ssh-key-files>` | SSH private key files to provision into the machine (may be none; keys may live only in the keyring); **ask the operator** |
 | `<gpg-keyids>` | GPG secret keyids to export for the machine (SSH + signing); **ask the operator** |
+| `<ssh-agent>` | use the gpg-agent as the SSH agent inside the machine? (yes/no; only the imported `<gpg-keyids>` are served); **ask the operator** |
 | `<tmp-dir>` | key export dir: the operator sets `TMP_DIR` to a dir they can look at easily (e.g. `~/tmp`); exports land in the fixed subdir `$TMP_DIR/<machine>`, bound read-only into the machine at the same path for key import |
 
 MUST CONFIRM on-box before Phase 3:
 
 - The operator confirms `<machine>`, `<user>`, and `<home>`.
 - The operator confirms `<ssh-key-files>` and `<gpg-keyids>` (empty is fine).
+- The operator confirms `<ssh-agent>` (gpg-agent as SSH agent, yes/no).
 - `machinectl pull-tar` can reach the Arch download host (Phase 0 `Expect`).
 
 ## Checklist
@@ -186,12 +188,18 @@ sudo install -m 755 -o root -g root \
 
 ```bash
 # [machine] as root
-TMP_DIR="$dir" /usr/local/sbin/init-machine.sh <user> <home>
+# Pass --ssh-agent only if <ssh-agent> is yes.
+TMP_DIR="$dir" /usr/local/sbin/init-machine.sh <user> <home> --ssh-agent
 ```
 
 Why: the init script is versioned in this skill, not embedded here. It
 creates the user and imports only the exported keys; the gpg config
 files are bound read-only from the host, so nothing local is written.
+With `--ssh-agent`, `SSH_AUTH_SOCK` points at the gpg-agent SSH socket
+(the host's `gpg-agent.conf` carries `enable-ssh-support`); only the
+imported keys are served. The machine needs a pinentry for
+passphrases: install `pinentry` inside the machine if the host's
+`pinentry-program` path does not exist there.
 
 Expect: `id <user>` succeeds; `ls -la <home>/.ssh` shows the keys at
 `600`; `sudo -u <user> gpg --list-secret-keys` lists `<gpg-keyids>`.

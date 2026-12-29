@@ -34,7 +34,10 @@ install -d -o "$user" -g "$user" -m 700 "$home/.gnupg"
 for asc in "$tmp_dir"/*.asc; do
     [[ -e "$asc" ]] && sudo -u "$user" gpg --import "$asc"
 done
-printf 'no-autostart\n' > "$home/.gnupg/gpg.conf"
+# no-autostart: add only if missing, never overwrite existing config
+touch "$home/.gnupg/gpg.conf"
+grep -qx 'no-autostart' "$home/.gnupg/gpg.conf" || \
+    printf 'no-autostart\n' >> "$home/.gnupg/gpg.conf"
 chown -R "$user:$user" "$home/.gnupg"
 chmod 700 "$home/.gnupg"
 
